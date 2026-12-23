@@ -3,6 +3,8 @@
  * Matching uses CIE Lab + DeltaE (1976) distance.
  */
 export const TAILWIND_DEFAULT_PALETTE = {
+  black: "#000000",
+  white: "#ffffff",
   slate: {
     50: "#f8fafc",
     100: "#f1f5f9",
@@ -362,14 +364,14 @@ export function deltaE76(lab1, lab2) {
   return Math.sqrt(dL * dL + da * da + db * db);
 }
 
-function clamp(n, min, max) {
-  return Math.min(max, Math.max(min, n));
-}
-
 function flattenPalette(palette) {
   /** @type {{ token: string, hex: string }[]} */
   const out = [];
   for (const [family, shades] of Object.entries(palette || {})) {
+    if (typeof shades === "string") {
+      out.push({ token: family, hex: normalizeHex(shades) });
+      continue;
+    }
     for (const [shade, hex] of Object.entries(shades || {})) {
       const token = `${family}-${shade}`;
       out.push({ token, hex: normalizeHex(hex) });
@@ -381,12 +383,11 @@ function flattenPalette(palette) {
 /**
  * Find closest Tailwind palette color to an input hex.
  * @param {string} inputHex - e.g. "#3b82f6"
- * @param {Record<string, Record<string|number, string>>} palette
- * @param {{ prefix?: string, maxDeltaEFor100?: number }} [options]
+ * @param {Record<string, string | Record<string|number, string>>} palette
+ * @param {{ prefix?: string }} [options]
  */
 export function findNearestTailwindColor(inputHex, palette, options = {}) {
   const prefix = options.prefix ?? "bg";
-  const maxDeltaEFor100 = options.maxDeltaEFor100 ?? 100; // DeltaE ~ 0..100+ typical
 
   const normalizedInput = normalizeHex(inputHex);
   const inputLab = hexToLab(normalizedInput);
@@ -403,20 +404,45 @@ export function findNearestTailwindColor(inputHex, palette, options = {}) {
   }
 
   const distance = best.distance;
-  const matchPercent = clamp(
-    100 - (distance / maxDeltaEFor100) * 100,
-    0,
-    100
-  );
-
   return {
     inputHex: normalizedInput,
     nearestHex: best.nearestHex,
     token: best.token,
     className: `${prefix}-${best.token}`,
-    distance,
-    matchPercent
+    distance
   };
 }
 
+export function rgbToHsl({ r, g, b }) {
+  const r1 = r / 255;
+  const g1 = g / 255;
+  const b1 = b / 255;
+  const max = Math.max(r1, g1, b1);
+  const min = Math.min(r1, g1, b1);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
 
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r1:
+        h = (g1 - b1) / d + (g1 < b1 ? 6 : 0);
+        break;
+      case g1:
+        h = (b1 - r1) / d + 2;
+        break;
+      default:
+        h = (r1 - g1) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+
+  return {
+    h: Math.round(h * 360),
+    s: Math.round(s * 100),
+    l: Math.round(l * 100)
+  };
+}

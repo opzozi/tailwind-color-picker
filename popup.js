@@ -1,369 +1,136 @@
-import {
-  TAILWIND_DEFAULT_PALETTE,
-  findNearestTailwindColor,
-  normalizeHex
-} from "./utils/colors.js";
+import { TAILWIND_DEFAULT_PALETTE, findNearestTailwindColor, normalizeHex, hexToRgb, hexToLab, rgbToHsl } from "./utils/colors.js";
+import { V4 } from "./utils/v4.js";
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
+const standalone = new URLSearchParams(location.search).has("window");
+const storage = chrome.storage.local;
+const state = { lastPick: null, pickHistory: [], palette: "4", prefix: "bg" };
+let toastTimer;
 
-const LAST_PICK_KEY = "lastPick";
-const HISTORY_KEY = "pickHistory";
-const HISTORY_LIMIT = 5;
+document.body.classList.toggle("window", standalone);
+$("open").hidden = standalone;
+$("version").textContent = "v" + chrome.runtime.getManifest().version;
 
-const historyListEl = $("historyList");
-const clearHistoryBtn = $("clearHistory");
-
-let history = [];
-
-const pickBtn = $("pickBtn");
-const copyBtn = $("copyBtn");
-const swatch = $("swatch");
-const hexOut = $("hexOut");
-const twClass = $("twClass");
-const matchPct = $("matchPct");
-const rgbOut = $("rgbOut");
-const hslOut = $("hslOut");
-const statusEl = $("status");
-const toastEl = $("toast");
-
-function setStatus(message, type = "info") {
-  statusEl.textContent = message || "";
-  statusEl.classList.toggle("error", type === "error");
+function notify(message) {
+  $("toast").textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").textContent = "", 2000);
 }
 
-function showToast(message, variant = "success") {
-  if (!toastEl) return;
-  toastEl.textContent = message;
-  toastEl.className = `toast ${variant}`;
-  toastEl.classList.add("show");
-  setTimeout(() => {
-    toastEl.classList.remove("show");
-  }, 2000);
-}
-
-function setResult({ hex, className, matchPercent }) {
-  const norm = normalizeHex(hex);
-  swatch.style.background = norm;
-  hexOut.textContent = norm.toUpperCase();
-
-  const rgb = hexToRgb(norm);
-  if (rgb) {
-    rgbOut.textContent = `${rgb.r},${rgb.g},${rgb.b}`;
-    const hsl = rgbToHsl(rgb);
-    hslOut.textContent = `${hsl.h}°,${hsl.s}%,${hsl.l}%`;
-  } else {
-    rgbOut.textContent = "—";
-    hslOut.textContent = "—";
+function render() {
+  const hex = state.lastPick?.hex ?? "#635bff";
+  const palette = state.palette === "3" ? TAILWIND_DEFAULT_PALETTE : V4;
+  const match = findNearestTailwindColor(hex, palette, { prefix: state.prefix });
+  const rgb = hexToRgb(hex);
+  const { h, s, l } = rgbToHsl(rgb);
+  $("palette").value = state.palette;
+  $("prefix").value = state.prefix;
+  $("hex").value = hex.toUpperCase();
+  $("swatch").style.backgroundColor = hex;
+  $("swatch").style.color = hexToLab(hex).L > 49.4 ? "#000" : "#fff";
+  $("rgb").textContent = `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
+  $("hsl").textContent = `hsl(${h}, ${s}%, ${l}%)`;
+  $("className").textContent = match.className;
+  $("nearest").style.backgroundColor = match.nearestHex;
+  $("nearest").title = match.nearestHex.toUpperCase();
+  $("distance").textContent = match.distance === 0 ? "Exact match" : "ΔE " + match.distance.toFixed(2);
+  $("distance").classList.toggle("exact", match.distance === 0);
+  $("distance").title = "CIE76 color difference · Lower is closer";
+  $("clear").hidden = !state.pickHistory.length;
+  $("recent").replaceChildren();
+  for (const item of state.pickHistory) {
+    const button = document.createElement("button");
+    button.style.backgroundColor = item.hex;
+    button.title = "Restore " + item.hex.toUpperCase();
+    button.setAttribute("aria-label", button.title);
+    button.onclick = () => update({ lastPick: { hex: item.hex } });
+    $("recent").append(button);
   }
-
-  twClass.textContent = className;
-  matchPct.textContent = `${matchPercent.toFixed(1)}%`;
-  matchPct.dataset.tone = matchPercent >= 99.95 ? "good" : "warn";
-
-  copyBtn.disabled = false;
-  copyBtn.dataset.state = "idle";
-  copyBtn.title = "Copy class";
+  if (!state.pickHistory.length) $("recent").textContent = "Your last five picks will appear here.";
 }
 
-function saveLastPick({ hex, className, matchPercent }) {
-  chrome.storage.local.set(
-    {
-      [LAST_PICK_KEY]: {
-        hex: normalizeHex(hex),
-        className,
-        matchPercent,
-        savedAt: Date.now()
-      }
-    },
-    () => {
-      if (chrome.runtime.lastError) {
-        // Silently fail - not critical
-      }
-    }
-  );
+function update(changes) {
+  Object.assign(state, changes);
+  render();
+  storage.set(changes).catch(() => notify("Could not save changes"));
 }
 
-function saveHistoryEntry(entry) {
-  const deduped = [entry, ...history].filter(
-    (item, idx, arr) =>
-      arr.findIndex((x) => x.hex === item.hex && x.className === item.className) === idx
-  );
-  history = deduped.slice(0, HISTORY_LIMIT);
-  chrome.storage.local.set({ [HISTORY_KEY]: history }, () => {
-    void chrome.runtime.lastError;
-  });
-  renderHistory();
+function choose(value) {
+  const hex = normalizeHex(value);
+  const pick = { hex };
+  const previous = state.pickHistory.filter(item => item.hex !== hex);
+  update({ lastPick: pick, pickHistory: [pick, ...previous].slice(0, 5) });
 }
 
-function renderHistory() {
-  if (!historyListEl) return;
-  historyListEl.innerHTML = "";
-  if (!history.length) {
-    const p = document.createElement("p");
-    p.className = "history-empty";
-    p.textContent = "No history yet.";
-    historyListEl.appendChild(p);
-    return;
-  }
-
-  for (const item of history) {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "history-item";
-    row.title = "Restore this pick";
-    row.addEventListener("click", () => {
-      setResult(item);
-      saveLastPick(item);
-      setStatus("Restored from history.", "info");
-    });
-
-    const sw = document.createElement("div");
-    sw.className = "history-swatch";
-    sw.style.background = item.hex;
-
-    const txt = document.createElement("div");
-    txt.className = "history-text";
-
-    const cls = document.createElement("div");
-    cls.className = "history-class";
-    cls.textContent = item.className;
-
-    const hex = document.createElement("div");
-    hex.className = "history-hex";
-    hex.textContent = item.hex.toUpperCase();
-
-    txt.appendChild(cls);
-    txt.appendChild(hex);
-
-    row.appendChild(sw);
-    row.appendChild(txt);
-    historyListEl.appendChild(row);
-  }
-}
-
-function loadHistory() {
-  chrome.storage.local.get(HISTORY_KEY, (data) => {
-    if (chrome.runtime.lastError) return;
-    const list = Array.isArray(data?.[HISTORY_KEY]) ? data[HISTORY_KEY] : [];
-    history = list.slice(0, HISTORY_LIMIT);
-    renderHistory();
-  });
-}
-
-function loadLastPick() {
-  chrome.storage.local.get(LAST_PICK_KEY, (data) => {
-    if (chrome.runtime.lastError) return;
-    const last = data?.[LAST_PICK_KEY];
-    if (!last?.hex || !last?.className || typeof last?.matchPercent !== "number") {
-      return;
-    }
-    setResult(last);
-    setStatus("Restored last picked color.", "info");
-  });
-}
-
-async function copyToClipboard(text) {
-  if (navigator.clipboard?.writeText) {
+async function copy(text) {
+  try {
     await navigator.clipboard.writeText(text);
-    return;
-  }
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.setAttribute("readonly", "");
-  ta.style.position = "fixed";
-  ta.style.left = "-9999px";
-  document.body.appendChild(ta);
-  ta.select();
-  document.execCommand("copy");
-  document.body.removeChild(ta);
-}
-
-async function pickColor() {
-  setStatus("", "info");
-
-  if (!("EyeDropper" in window)) {
-    setStatus("EyeDropper API not available in this browser.", "error");
-    return;
-  }
-
-  pickBtn.disabled = true;
-  pickBtn.textContent = "Picking…";
-
-  try {
-    const eyeDropper = new EyeDropper();
-    const { sRGBHex } = await eyeDropper.open();
-
-    const match = findNearestTailwindColor(sRGBHex, TAILWIND_DEFAULT_PALETTE, {
-      prefix: "bg",
-      maxDeltaEFor100: 100
-    });
-
-    setResult({
-      hex: match.inputHex,
-      className: match.className,
-      matchPercent: match.matchPercent
-    });
-    saveLastPick({
-      hex: match.inputHex,
-      className: match.className,
-      matchPercent: match.matchPercent
-    });
-    saveHistoryEntry({
-      hex: normalizeHex(match.inputHex),
-      className: match.className,
-      matchPercent: match.matchPercent
-    });
-
-    showToast("Color picked!");
-  } catch (err) {
-    if (err && (err.name === "AbortError" || /abort/i.test(String(err)))) {
-      setStatus("Cancelled.", "info");
-    } else {
-      setStatus(`Pick failed: ${err?.message ?? String(err)}`, "error");
-    }
-  } finally {
-    pickBtn.disabled = false;
-    pickBtn.textContent = "Pick Color";
-  }
-}
-
-pickBtn.addEventListener("click", () => {
-  pickColor();
-});
-
-rgbOut.addEventListener("click", async () => {
-  const rgb = rgbOut.textContent?.trim();
-  if (!rgb || rgb === "—") return;
-  try {
-    await copyToClipboard(rgb);
-    showToast(`Copied: ${rgb}`);
-  } catch (err) {
-    showToast(`Copy failed: ${err?.message ?? String(err)}`, "error");
-  }
-});
-
-hslOut.addEventListener("click", async () => {
-  const hsl = hslOut.textContent?.trim();
-  if (!hsl || hsl === "—") return;
-  try {
-    await copyToClipboard(hsl);
-    showToast(`Copied: ${hsl}`);
-  } catch (err) {
-    showToast(`Copy failed: ${err?.message ?? String(err)}`, "error");
-  }
-});
-
-copyBtn.addEventListener("click", async () => {
-  setStatus("", "info");
-  const text = twClass.textContent?.trim();
-  if (!text || text === "—") return;
-
-  copyBtn.disabled = true;
-  copyBtn.dataset.state = "copied";
-  const prevTitle = copyBtn.title;
-  copyBtn.title = "Copied!";
-
-  try {
-    await copyToClipboard(text);
-    showToast(`Copied: ${text}`);
-  } catch (err) {
-    showToast(`Copy failed: ${err?.message ?? String(err)}`, "error");
-  } finally {
-    setTimeout(() => {
-      copyBtn.disabled = false;
-      copyBtn.dataset.state = "idle";
-      copyBtn.title = prevTitle;
-    }, 650);
-  }
-});
-
-hexOut.addEventListener("click", async () => {
-  const hex = hexOut.textContent?.trim();
-  if (!hex || hex === "—") return;
-  try {
-    await copyToClipboard(hex);
-    showToast(`Copied: ${hex}`);
-  } catch (err) {
-    showToast(`Copy failed: ${err?.message ?? String(err)}`, "error");
-  }
-});
-
-function loadVersion() {
-  const versionEl = document.getElementById("version");
-  if (!versionEl) return;
-  const manifest = chrome.runtime.getManifest();
-  if (manifest?.version) {
-    versionEl.textContent = `v${manifest.version}`;
-  }
-}
-
-function hexToRgb(hex) {
-  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!m) return null;
-  return {
-    r: parseInt(m[1], 16),
-    g: parseInt(m[2], 16),
-    b: parseInt(m[3], 16)
-  };
-}
-
-function rgbToHsl({ r, g, b }) {
-  const r1 = r / 255;
-  const g1 = g / 255;
-  const b1 = b / 255;
-  const max = Math.max(r1, g1, b1);
-  const min = Math.min(r1, g1, b1);
-  let h = 0;
-  let s = 0;
-  const l = (max + min) / 2;
-
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-      case r1:
-        h = (g1 - b1) / d + (g1 < b1 ? 6 : 0);
-        break;
-      case g1:
-        h = (b1 - r1) / d + 2;
-        break;
-      default:
-        h = (r1 - g1) / d + 4;
-        break;
-    }
-    h /= 6;
-  }
-
-  return {
-    h: Math.round(h * 360),
-    s: Math.round(s * 100),
-    l: Math.round(l * 100)
-  };
-}
-
-setStatus('Click "Pick Color" to sample a pixel anywhere on screen.', "info");
-loadLastPick();
-loadHistory();
-loadVersion();
-
-window.addEventListener("unload", () => {
-  try {
-    chrome.runtime.sendMessage({ type: "popup-closed" }, () => {
-      void chrome.runtime.lastError;
-    });
+    notify("Copied " + text);
   } catch {
-    // ignore
+    notify("Clipboard unavailable");
+  }
+}
+
+async function pick() {
+  if ($("pick").disabled) return;
+  if (!window.EyeDropper) return notify("EyeDropper unavailable. Enter a HEX color.");
+  $("pick").disabled = true;
+  $("pick").querySelector("span").textContent = "Picking…";
+  try {
+    const { sRGBHex } = await new EyeDropper().open();
+    choose(sRGBHex);
+    if (standalone) await copy($("className").textContent);
+  } catch (error) {
+    if (error.name !== "AbortError") notify("Could not pick color");
+  } finally {
+    $("pick").disabled = false;
+    $("pick").querySelector("span").textContent = "Pick color";
+  }
+}
+
+$("pick").onclick = pick;
+$("open").onclick = () => chrome.runtime.sendMessage({ type: "open-picker" });
+$("clear").onclick = () => update({ pickHistory: [] });
+for (const id of ["prefix", "palette"]) {
+  $(id).onchange = () => update({ [id]: $(id).value });
+}
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.onclick = () => {
+    const target = $(button.dataset.copy);
+    if (target === $("hex") && !target.reportValidity()) return;
+    copy(target.value ?? target.textContent);
+  };
+}
+$("hex").onfocus = () => $("hex").select();
+$("edit").onsubmit = event => {
+  event.preventDefault();
+  $("hex").blur();
+};
+$("hex").onchange = () => {
+  if ($("hex").validity.valid) choose($("hex").value);
+  else {
+    render();
+    notify("Enter 3 or 6 HEX digits");
+  }
+};
+document.addEventListener("keydown", event => {
+  if (standalone && event.target === document.body && ["Enter", " "].includes(event.key)) {
+    event.preventDefault();
+    if (!event.repeat) pick();
   }
 });
 
-if (clearHistoryBtn) {
-  clearHistoryBtn.addEventListener("click", () => {
-    history = [];
-    chrome.storage.local.remove(HISTORY_KEY, () => {
-      void chrome.runtime.lastError;
-      renderHistory();
-    });
-  });
-}
-
-
+const defaults = { ...state };
+Object.assign(state, await storage.get(Object.keys(state)));
+render();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  let changed = false;
+  for (const key of Object.keys(state)) {
+    if (changes[key]) {
+      state[key] = changes[key].newValue ?? defaults[key];
+      changed = true;
+    }
+  }
+  if (changed) render();
+});

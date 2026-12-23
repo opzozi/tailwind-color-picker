@@ -1,6 +1,6 @@
 # Privacy Policy for Tailwind Color Picker
 
-**Last updated:** December 18, 2025
+**Last updated:** December 23, 2026
 
 ## Overview
 
@@ -14,16 +14,12 @@ The extension operates entirely offline and processes all data locally in your b
 
 ## Local Storage
 
-The extension uses Chrome's local storage API to save your last picked color. This data:
-- Is stored only on your device
-- Never leaves your browser
-- Is not transmitted to any external servers
-- Can be cleared at any time through Chrome's extension settings
+Chrome stores the current color, up to five recent colors, the palette version, the class prefix and the picker window ID on this device. Clear removes the recent list and keeps the current color. No sampled colors are sent to a server. Copy buttons write to the system clipboard. In the separate window, picking a pixel automatically copies the matching class.
 
 ## Permissions
 
 The extension requires the following permission:
-- **storage**: Used only to save your last picked color locally for convenience
+- **storage**: Used for local color history, preferences and window management
 
 ## Third-Party Services
 
@@ -46,5 +42,3 @@ https://github.com/opzozi/tailwind-color-picker
 ## Changes to This Policy
 
 We may update this privacy policy from time to time. Any changes will be posted on this page with an updated revision date.
-
-

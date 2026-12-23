@@ -1,51 +1,28 @@
 # Tailwind Color Picker
 
-Chrome EyeDropper-based Tailwind CSS color picker extension. Pick any pixel, get the nearest Tailwind class name, work fully offline and private (MV3, no network, no analytics).
+Pick a pixel anywhere on your screen and copy the closest **Tailwind CSS v3 or v4** utility. Color matching runs offline in Chrome.
 
-**Keywords:** Tailwind color picker, EyeDropper, Chrome extension, offline Tailwind colors, Tailwind class name, DeltaE color match, Tailwind palette
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/tailwind-color-picker/iijbeejepebedocldehadgofaejcmbla) · [Privacy](PRIVACY_POLICY.md) · [Changelog](#changelog)
 
-## Features
+![A violet pixel matched to bg-indigo-500 in Tailwind v4](screenshots/01-picker.png)
 
-- **EyeDropper Integration** — Use the native browser EyeDropper API to pick colors from anywhere on your screen
-- **Smart Color Matching** — Finds the nearest Tailwind CSS color using CIE Lab color space and DeltaE (1976) distance calculation
-- **Dual Copy Options** — Copy the Tailwind class name (e.g., `bg-blue-500`) or the raw HEX code
-- **Keyboard Shortcut** — Press `Alt+C` to open the picker window instantly
-- **Last Pick Memory** — Automatically restores your last picked color when reopening
-- **Privacy First** — 100% offline, no network requests, no analytics, all processing happens locally
-- **Modern UI** — Clean, dark-themed interface inspired by developer tools like Raycast and Linear
+## From a pixel to a class
 
-## Installation
+1. Select the Tailwind version your project uses. The picker starts on **v4**.
+2. Click **Pick color** and sample a pixel, or edit the HEX field and press Enter. Both `#fff` and `#ffffff` work.
+3. Choose `bg`, `text`, `border`, `ring`, `fill` or `stroke`. For example, entering `#3B82F6` with v3 and `text` selected gives you `text-blue-500`.
+4. Copy the utility or the sampled HEX, RGB or HSL value. The color formats describe your original pixel, even when the nearest Tailwind shade differs.
 
-### From Chrome Web Store
+**Alt+C** opens a separate window. Picking a pixel there automatically copies the matching class. Both views share your five most recent picks. Select a swatch to restore it, or use **Clear** to empty the list while keeping the current color.
 
-1. Visit the [Chrome Web Store page](https://chromewebstore.google.com/detail/tailwind-color-picker/iijbeejepebedocldehadgofaejcmbla?hl=hu&utm_source=ext_sidebar)
-2. Click "Add to Chrome"
-3. Confirm the installation
+<p>
+  <a href="screenshots/02-copy.png"><img src="screenshots/02-copy.png" width="49%" alt="Copy text-blue-500 in the v3 palette"></a>
+  <a href="screenshots/03-history.png"><img src="screenshots/03-history.png" width="49%" alt="Restore a recent teal swatch"></a>
+</p>
 
-### Manual Installation (Developer Mode)
+## Load from source
 
-1. Clone or download this repository
-2. Open Chrome and navigate to `chrome://extensions/`
-3. Enable "Developer mode" (toggle in the top right)
-4. Click "Load unpacked"
-5. Select the extension directory
-
-## Usage
-
-### Basic Usage
-
-1. Click the extension icon in your toolbar
-2. Click "Pick Color" in the popup
-3. Click anywhere on your screen to sample a color
-4. The extension displays:
-   - The picked HEX color
-   - The closest Tailwind CSS class (e.g., `bg-indigo-300`)
-   - Match accuracy percentage
-5. Click the copy icon to copy the class name, or click the HEX code to copy the color value
-
-### Keyboard Shortcut
-
-Press `Alt+C` to open a dedicated picker window. This window can be moved around and won't block content on the page you're working with.
+Clone or download this repository, open `chrome://extensions/`, enable **Developer mode**, choose **Load unpacked** and select the directory containing `manifest.json`. No build step is required.
 
 ## How It Works
 
@@ -53,9 +30,9 @@ The extension uses the EyeDropper API to sample pixel colors, then compares them
 
 - Colors are converted to CIE Lab color space for perceptual accuracy
 - DeltaE (1976) distance is calculated between the picked color and each Tailwind color
-- The closest match is selected and displayed with a match percentage
+- The closest match is selected and displayed with its ΔE76 distance
 
-The palette is swappable, making it easy to support custom Tailwind configurations in the future.
+Select v4 (default, Tailwind 4.3.5 converted to 8-bit clipped sRGB) or v3. When colors tie, the first palette entry wins. The initial violet sample is a preview and is excluded from history.
 
 ## Technical Details
 
@@ -77,26 +54,12 @@ This extension:
 - ✅ Processes everything locally
 - ✅ Never sends data over the network
 - ✅ Doesn't use analytics or tracking
-- ✅ Only stores your last picked color locally (optional)
+- ✅ Stores picks, preferences and the picker window ID locally
 - ✅ Has no external dependencies or CDN calls
 
 ## Development
 
-### Project Structure
-
-```
-_color-picker/
-├── manifest.json       # Extension manifest
-├── background.js       # Service worker
-├── popup.html          # Extension popup UI
-├── popup.js            # Popup logic
-├── picker.html         # Standalone picker window
-├── picker.js           # Picker window logic
-├── styles.css          # Shared styles
-├── icons/              # Extension icons
-└── utils/
-    └── colors.js       # Tailwind palette and color matching logic
-```
+The toolbar and separate window share popup.html, popup.js and styles.css. Run `node --test colors.test.mjs` with Node 22.18+ to check both palettes. Tailwind palette data is covered by [the Tailwind MIT license](TAILWIND-LICENSE.txt).
 
 ## Contributing
 
@@ -113,6 +76,11 @@ If you find this extension useful, consider supporting its development:
 [Donate via PayPal](https://www.paypal.com/donate/?hosted_button_id=KSNA8YZWGMDFG)
 
 ## Changelog
+
+### 1.2.0 (2026-12-23)
+
+- Unified picker with synchronized recent colors, manual HEX entry and six utility prefixes
+- Added v4 palette, black and white, and replaced similarity percentages with ΔE76
 
 ### 1.1.0 (2026-01-20)
 
@@ -131,4 +99,3 @@ If you find this extension useful, consider supporting its development:
 - Last pick persistence
 - Modern, dark-themed UI
 - Full offline operation
-

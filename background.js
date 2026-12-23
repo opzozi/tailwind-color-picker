@@ -1,7 +1,5 @@
-chrome.runtime.onInstalled.addListener(() => {});
-
 const PICKER_WINDOW_ID_KEY = "pickerWindowId";
-const PICKER_URL = "picker.html";
+const PICKER_URL = "popup.html?window";
 
 function sessionGet(key) {
   return new Promise((resolve) => chrome.storage.local.get(key, resolve));
@@ -45,24 +43,13 @@ async function openPickerWindow() {
   const win = await windowsCreate({
     url: chrome.runtime.getURL(PICKER_URL),
     type: "popup",
-    width: 520,
-    height: 380,
+    width: 442,
+    height: 646,
     focused: true
   });
 
   if (win?.id != null) {
     await sessionSet({ [PICKER_WINDOW_ID_KEY]: win.id });
-  }
-}
-
-async function focusPickerWindowIfOpen() {
-  const data = await sessionGet(PICKER_WINDOW_ID_KEY);
-  const existingId = data?.[PICKER_WINDOW_ID_KEY];
-  if (typeof existingId !== "number") return;
-  try {
-    await windowsUpdate(existingId, { focused: true });
-  } catch {
-    await sessionRemove(PICKER_WINDOW_ID_KEY);
   }
 }
 
@@ -73,9 +60,7 @@ chrome.commands.onCommand.addListener((command) => {
 });
 
 chrome.runtime.onMessage.addListener((msg) => {
-  if (msg?.type === "popup-closed") {
-    setTimeout(() => focusPickerWindowIfOpen(), 0);
-  } else if (msg?.type === "open-picker") {
+  if (msg?.type === "open-picker") {
     openPickerWindow();
   }
 });
@@ -91,5 +76,3 @@ chrome.windows.onRemoved.addListener(async (windowId) => {
     // Ignore cleanup errors
   }
 });
-
-
